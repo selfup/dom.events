@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}{{ page.title }} — {{ config.title }}{% endblock title %}
+
+{% block content %}
+<a class="back-link" href="{{ get_url(path='/') }}">← All posts</a>
+
+<article>
+  <header class="post-header">
+    <h1 class="post-title">{{ page.title }}</h1>
+    {% if page.date %}
+    <time class="post-meta" datetime="{{ page.date | date(format='%Y-%m-%d') }}">{{ page.date | date(format="%b %d, %Y") }}</time>
+    {% endif %}
+  </header>
+
+  <div class="post-content">
+    {{ page.content | safe }}
+  </div>
+</article>
+{% endblock content %}

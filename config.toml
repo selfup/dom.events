@@ -1,0 +1,18 @@
+base_url = "https://dom.events"
+title = "DOM Events"
+description = "Tech Blog"
+default_language = "en"
+compile_sass = false
+generate_feeds = true
+feed_filenames = ["feed.xml"]
+
+[markdown.highlighting]
+style = "class"
+light_theme = "github-light"
+dark_theme = "github-dark"
+
+[extra]
+author = "Régis Jean-Pierre Boudinot"
+github_username = "selfup"
+linkedin_username = "regisboudinot"
+website_url = "https://selfup.me"

@@ -14,35 +14,27 @@ concurrency:
 
 jobs:
   build:
-    name: Build (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    name: Build
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
-      # Hosted Ubuntu runners ship podman, so the image is built directly on
-      # the runner with the same script used locally. No docker-in-docker.
-      - name: Ensure podman is available
+      - name: Install Zola
+        uses: taiki-e/install-action@v2
+        with:
+          tool: zola@0.23.6
+
+      - name: Check and build site
         run: |
-          if ! command -v podman >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y podman
-          fi
-          podman version
+          zola check --skip-external-links
+          zola build
 
-      - name: Build container image
-        run: scripts/build-image.sh
-
-      - name: Build site inside the image
-        run: scripts/build-site.sh
-
-      - name: Check generated site
+      - name: Verify generated site
         run: |
-          test -f _site/index.html
-          test -f _site/feed.xml
-          test ! -e _site/Dockerfile
-          test ! -e _site/scripts
-          echo "generated $(find _site -name '*.html' | wc -l) html files"
+          test -f public/index.html
+          test -f public/feed.xml
+          test -f public/about/index.html
+          test -f public/404.html
+          test -f public/favicon.ico
+          test -f public/keybase.txt
+          echo "generated $(find public -name '*.html' | wc -l) html files"
