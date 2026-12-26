@@ -2,38 +2,45 @@
 
 # dom.events
 
-Blog for [dom.events](https://dom.events)
+Blog for [dom.events](https://dom.events), built with [Zola](https://www.getzola.org/).
 
 ### Development
 
-All you need is [podman](https://podman.io) or [docker](https://www.docker.com).
+Install Zola:
 
-Ruby and Jekyll run inside the container.
+```bash
+brew install zola
+# or via cargo:
+cargo install --locked --git https://github.com/getzola/zola
+```
 
-The scripts use podman when it's installed, otherwise docker. Set `CONTAINER_ENGINE=docker` to force docker.
+Run the local dev server with live reload at `http://127.0.0.1:1111`:
 
-### Scripts
+```bash
+zola serve
+```
 
-`scripts/build-image.sh`
+Build the static site into `public/`:
 
-Builds the image (rerun after changing the `Gemfile`)
+```bash
+zola build
+```
 
----
+Validate templates and links:
 
-`scripts/dev.sh`
+```bash
+zola check
+```
 
-Runs the Jekyll server at http://localhost:4000
+### Adding a post
 
-It rebuilds when you save a file, then refresh the browser to see the changes
+Create a Markdown file in `content/posts/`:
 
----
+```toml
++++
+title = "Post Title"
+date = 2026-12-26
++++
 
-`scripts/build-site.sh`
-
-Builds the site into `_site`
-
----
-
-`scripts/serve.sh`
-
-Serves the site as baked into the image (rebuild the image to pick up changes)
+Post content here.
+```

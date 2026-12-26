@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+
+{% block title %}404 — {{ config.title }}{% endblock title %}
+
+{% block content %}
+<div class="not-found">
+  <h1>404</h1>
+  <p>Page not found. <a href="{{ get_url(path='/') }}">Back to posts</a></p>
+</div>
+{% endblock content %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h1 class="section-title">Posts</h1>
+<ul class="post-list">
+  {% for page in section.pages %}
+  <li>
+    <a class="post-card" href="{{ page.permalink }}">
+      <span class="post-card-body">
+        <time class="post-meta" datetime="{{ page.date | date(format='%Y-%m-%d') }}">{{ page.date | date(format="%b %d, %Y") }}</time>
+        <span class="post-card-title">{{ page.title }}</span>
+      </span>
+      <span class="arrow" aria-hidden="true">↗</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+<p class="rss-subscribe">Subscribe via <a href="{{ get_url(path='feed.xml') }}">RSS</a></p>
+{% endblock content %}
