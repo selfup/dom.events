@@ -290,6 +290,11 @@ a:focus-visible {
   margin: 0 0 1.15rem;
 }
 
+.post-content strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .post-content ul,
 .post-content ol {
   padding-left: 1.5rem;
@@ -354,11 +359,16 @@ a:focus-visible {
 
 .post-content table {
   width: 100%;
-  display: block;
-  overflow-x: auto;
   border-collapse: collapse;
-  margin: 1.25rem 0;
+  margin: 1.35rem 0;
   font-size: 0.925rem;
+}
+
+@media (max-width: 540px) {
+  .post-content table {
+    display: block;
+    overflow-x: auto;
+  }
 }
 
 .post-content th,

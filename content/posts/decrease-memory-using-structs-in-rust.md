@@ -3,13 +3,13 @@ title = "Decrease Memory Using Enums in Rust"
 date = 2020-11-21
 aliases = ["/2020/11/21/decrease-memory-using-structs-in-rust.html"]
 +++
-I'm slowly building an atom/universe generator and visualizer in Rust with some friends. The project is called [Oxidizy](https://github.com/selfup/oxidizy).
+I'm building an atom/universe generator and visualizer in Rust with some friends called [Oxidizy](https://github.com/selfup/oxidizy).
 
-I started it many years ago. Now that [Bevy](https://github.com/bevyengine/bevy) exists, a game engine that makes ECS (Entity Component System) a breeze, I decided to go back and optimize the universe generator.
+I started it years ago. Once [Bevy](https://github.com/bevyengine/bevy) came along and made ECS (Entity Component System) straightforward in Rust, I went back to optimize the universe generator.
 
-The first job was multithreaded mutations. Once those were in a reasonable state, we moved on to adding more layers to the generator. That's where we hit a wall: memory. Even on a machine with 32GB of RAM (DDR4 3200MHz C16), it was becoming an unfortunate constraint.
+The first step was multithreaded mutations. Once that was working well, we started adding more layers to the generator and quickly hit a wall: memory. Even on a machine with 32GB of RAM (DDR4 3200MHz C16), memory became the main bottleneck.
 
-Here is what the generator ([unigen-rs](https://github.com/selfup/unigen-rs), not the simulator) outputs at max workload on my hardware:
+Here is what the generator ([unigen-rs](https://github.com/selfup/unigen-rs), without the visualizer) outputs at max workload on that hardware:
 
 ```
 $ ./scripts/generate.sh 360
@@ -31,17 +31,17 @@ user    0m0.000s
 sys     0m0.031s
 ```
 
-That's a lot of Quarks! 33 billion..
+That's 33 billion quarks. Before the quark optimization ([in this PR](https://github.com/selfup/oxidizy/pull/12)), we capped out at 5.6 billion.
 
-Before the quark optimization ([in this PR](https://github.com/selfup/oxidizy/pull/12)), we capped out at 5.6 billion.
+Cutting the memory footprint 5.9x let a run finish in roughly the same time as the old 5.6 billion quark runs while processing nearly 6 times as much. Lowering memory usage gave us nearly 6x the throughput, which is a rare outcome.
 
-The optimization cut the memory footprint 5.9 times. A run now finishes in about the same amount of time as the old 5.6 billion Quark runs, while processing 4 times as much. Decreasing the memory profile improved performance 4 times over. That's a rare outcome for sure!
+> **Update:** Further optimizations pushed this past a 12x improvement (68.9 billion quarks in 6 seconds on the same machine). See the [update at the bottom of this post](#update-pushing-it-to-68-9-billion-quarks) for the breakdown.
 
-There is a trade-off: the CPU does more work now. That part is specific to our application, not a consequence of using enums. We chose to keep building the original structures and then infer the enum from them. More tedious, but it will help when we introduce algebra. As a bonus, that extra work is spread across all threads, so every logical core gets put to use.
+There is a trade-off: the CPU does more work now. That part is specific to our design, not a consequence of using enums. We still construct the original structs and infer the enum from them, which takes extra work up front but sets us up for algebra later. Because that work is spread across all threads, every logical core gets put to use.
 
 So how do enums pull that off? Let's start with the basics.
 
-### Enums
+## Enums
 
 Here is a basic enum in Rust:
 
@@ -54,13 +54,13 @@ pub enum Apple {
 }
 ```
 
-Say we grab a random `Apple` out of a basket. We can inspect it and know it's exactly one of `Apple::Green`, `Apple::Red`, or `Apple::Yellow`. Nothing else is possible.
+Grab a random `Apple` out of a basket, and you know it is one of `Apple::Green`, `Apple::Red`, or `Apple::Yellow`. Nothing else is possible.
 
-That's a pretty powerful construct. Under the hood Rust stores it as a small number, but you never have to deal with that number yourself. You work with names you made up, ones your editor can autocomplete and you can read at a glance.
+Under the hood Rust stores it as a small integer, but you never have to deal with raw numbers. You work with names you chose, which your editor can autocomplete and you can read at a glance.
 
-It's also tiny. That `Apple` enum is 1 byte. Add 20 more variants and it's still 1 byte. In fact it stays 1 byte all the way up to 256 variants. Add a 257th and it grows to 2 bytes.
+It is also tiny. `Apple` is 1 byte. Add 20 more variants and it is still 1 byte. It stays 1 byte all the way up to 256 variants, only growing to 2 bytes at 257.
 
-That means we can pack more information into each variant. Say we also care about freshness:
+That gives you room to pack multiple properties into one enum. Say we also care about freshness:
 
 ```rust
 #[derive(Debug, Copy, Clone)]
@@ -74,11 +74,11 @@ pub enum Apple {
 }
 ```
 
-A _single_ `Apple` now tells us both its color (3 options) and its freshness (2 options). It's always exactly one of the 6 combinations, and it's still 1 byte.
+A single `Apple` now encodes both color (3 options) and freshness (2 options). It is always one of those 6 combinations, and it is still 1 byte.
 
-> **Side note:** this only holds for C-style enums, where the variants don't carry any data. Once variants start holding values, the enum's size depends on what they hold. Here is a great rundown on Stack Overflow: [Enum Size Rundown](https://stackoverflow.com/a/45463142). A very useful function when optimizing is [std::mem::size_of](https://doc.rust-lang.org/std/mem/fn.size_of.html), which we'll use below.
+> **Side note:** This only holds for C-style enums whose variants don't carry data. Once variants hold values, the enum's size depends on its largest payload. Stack Overflow has a solid breakdown in [Enum Size Rundown](https://stackoverflow.com/a/45463142), and [std::mem::size_of](https://doc.rust-lang.org/std/mem/fn.size_of.html) is handy for checking your types directly.
 
-This is where enums get really fun: matching, especially on tuples. Let's make a `Carrot` the same way:
+Enums get even more useful with tuple matching. Let's define a `Carrot` the same way:
 
 ```rust
 #[derive(Debug, Copy, Clone)]
@@ -92,7 +92,7 @@ pub enum Carrot {
 }
 ```
 
-Now say we're at the store with one of each in our basket, and we want to decide what to do next:
+With one of each in our basket, we can decide what to do next in a single `match`:
 
 ```rust
 let my_food_basket = (Apple::RedAndFresh, Carrot::PurpleAndNotFresh);
@@ -100,18 +100,19 @@ let my_food_basket = (Apple::RedAndFresh, Carrot::PurpleAndNotFresh);
 match my_food_basket {
     (Apple::RedAndFresh, Carrot::PurpleAndNotFresh) => println!("find a fresh purple carrot"),
     (Apple::RedAndFresh, Carrot::PurpleAndFresh) => println!("go pay at checkout"),
-
     _ => println!("not sure what to do"),
 }
 ```
 
-Rust checks the pair against each arm in order and runs the first one that fits. Our carrot isn't fresh, so we go find a better one. The `_` arm catches every other combination, and Rust won't compile the `match` until every possible pair is handled.
+Rust checks each arm in order and runs the first match. Our carrot isn't fresh, so we go find a better one. The `_` arm catches everything else, and Rust won't compile the `match` unless every possible pair is covered.
 
-Cool! Now let's look at why this saves so much space. We'll build the same `Apple` a few different ways and measure each one.
+## Comparing memory footprints
 
-#### Attempt 1: Strings
+To see why this saves so much space, let's build the same `Apple` four ways and measure each one.
 
-The quickest thing to reach for is a couple of `String`s:
+### Attempt 1: Strings
+
+The quickest option is a struct with two `String`s:
 
 ```rust
 #[derive(Debug, Clone)]
@@ -121,13 +122,11 @@ pub struct Apple {
 }
 ```
 
-It reads fine, but it's the most expensive option by far. Each `String` is 24 bytes on a 64-bit machine (a pointer, a length, and a capacity), so this struct is 48 bytes before the text itself is even allocated on the heap. That heap allocation is also why it can't derive `Copy`.
+It reads fine, but it is by far the most expensive. Each `String` is 24 bytes on a 64-bit machine (pointer, length, and capacity), so the struct takes 48 bytes before the text is even allocated on the heap. That heap allocation also prevents deriving `Copy`, and nothing stops you from typing `"rde"`.
 
-Nothing stops you from writing `"rde"` either. The compiler can't help you.
+### Attempt 2: `u8`s
 
-#### Attempt 2: u8s
-
-To save memory, you could store numbers instead:
+To save space, you could store raw numbers instead:
 
 ```rust
 #[derive(Debug, Copy, Clone)]
@@ -137,11 +136,11 @@ pub struct Apple {
 }
 ```
 
-That's 2 bytes. A huge improvement! But now you have to remember what `0`, `1`, and `2` mean for color, and nothing stops you from storing a `7`. The editor knows it's a `u8` and that's all it knows.
+Down to 2 bytes, which is a huge improvement. The downside is maintainability: you have to remember what `0`, `1`, and `2` mean for color, and nothing prevents storing a `7`.
 
-#### Attempt 3: A struct of enums
+### Attempt 3: A struct of enums
 
-The traditional, maintainable approach is a struct of two small enums:
+The standard, maintainable approach is a struct holding two small enums:
 
 ```rust
 #[derive(Debug, Copy, Clone)]
@@ -164,48 +163,38 @@ pub struct Apple {
 }
 ```
 
-Each enum is 1 byte, so this is still 2 bytes. Same size as the `u8`s, but now your editor knows every possible value, and the compiler won't let you store a color that doesn't exist. Readability for free.
+Each enum is 1 byte, so the struct stays at 2 bytes. Same size as two `u8`s, but now the compiler rejects invalid states and your editor autocompletes every value.
 
-#### Attempt 4: One enum
+### Attempt 4: One combined enum
 
-Finally, the `Apple` enum from above, where color and freshness are combined into a single type. There are only 6 possible apples, and 6 fits easily in a single byte.
+Finally, the combined `Apple` enum from earlier. There are only 6 valid combinations, which fit easily inside a single byte: half the size of attempts 2 and 3, and just as readable.
 
-That's half the size of attempts 2 and 3, and just as readable.
+### Side by side
 
-#### Side by side
+| Representation | Per `Apple` | For 11B Baryons |
+|---|---|---|
+| Two `String`s | 48 bytes + heap | 528+ GB |
+| Two `u8`s | 2 bytes | 22 GB |
+| Two enums | 2 bytes | 22 GB |
+| One enum | 1 byte | 11 GB |
 
-| Apple as | Size |
-|---|---|
-| Two `String`s | 48 bytes + heap |
-| Two `u8`s | 2 bytes |
-| Two enums | 2 bytes |
-| One enum | 1 byte |
-
-You can check any of these yourself:
+You can verify any type's size directly:
 
 ```rust
 println!("{}", std::mem::size_of::<Apple>());
 ```
 
-One byte doesn't sound like much. It adds up fast though. Say you store one of these for each of the 11 billion Baryons in the output at the top of this post:
+One byte doesn't sound like much until you store 11 billion of them. On a 32GB machine, that single byte is the difference between fitting comfortably, getting tight, and running out of RAM completely.
 
-- One enum: 11 GB
-- Two enums or two `u8`s: 22 GB
-- Two `String`s: over 500 GB, before the text itself
+The trade-off is combinatorial growth: every combination needs its own variant. Three colors and two freshness states make 6 variants; adding a third property with four options brings it to 24. For a small set of properties, you have plenty of headroom up to 256 variants before crossing into 2 bytes.
 
-On a 32GB machine, that's the difference between fitting comfortably, getting tight, and not a chance.
+## Quarks
 
-The trade-off is that every combination needs its own variant. 3 colors and 2 freshness states make 6 variants. Add a third property with 4 options and you're at 24. That's fine for a handful of properties, and you have up to 256 variants before it grows to 2 bytes.
+Back to the universe generator. [PR #12 in Oxidizy](https://github.com/selfup/oxidizy/pull/12) applies this exact pattern to quarks.
 
-Pretty cool!
+The generator still builds full `Proton` and `Neutron` structs on the fly so all the domain logic stays in one place. Instead of keeping those structs around, it inspects each one, stores a 1-byte enum representing it, and drops the original.
 
-### Quarks
-
-Now back to the universe. [This PR in Oxidizy](https://github.com/selfup/oxidizy/pull/12) applies the same idea to quarks. It's a work in progress of this refactor.
-
-The generator still builds real `Proton` and `Neutron` structs on the fly, so all the business logic stays in one place. But instead of keeping them, it reads each one, stores a 1 byte enum that represents it, and lets the original go. The full struct only lives long enough to be inspected, and that's where the memory savings come from.
-
-Here's the enum a proton gets stored as:
+Here is the enum stored for each proton:
 
 ```rust
 #[derive(Debug, Copy, Clone)]
@@ -218,9 +207,7 @@ pub enum ProtonData {
 }
 ```
 
-`Protons` is a struct with two fields: a count, and an array of 118 `ProtonData` values that all start out as `ProtonData::Unknown`.
-
-Quarks got the same treatment, with an enum called `QuarkData`:
+`Protons` holds a count and a fixed array of 118 `ProtonData` values initialized to `ProtonData::Unknown`. Quarks use the same approach with `QuarkData`:
 
 ```rust
 #[derive(Debug, Copy, Clone)]
@@ -237,7 +224,7 @@ pub enum QuarkData {
 }
 ```
 
-A proton is made of three quarks, so turning one into a `ProtonData` is the same tuple matching trick from the fruit basket, just with three elements instead of two:
+Since a proton is made of three quarks, converting one into a `ProtonData` uses the same tuple-matching trick from the fruit basket, just with three elements:
 
 ```rust
 impl ProtonData {
@@ -249,22 +236,67 @@ impl ProtonData {
         match (first_quark, second_quark, third_quark) {
             (QuarkData::RedUpQuark, QuarkData::RedUpQuark, QuarkData::RedDownQuark) =>
                 ProtonData::RedUpUpDownQuark,
-            
+
             (QuarkData::BlueUpQuark, QuarkData::BlueUpQuark, QuarkData::BlueDownQuark) =>
                 ProtonData::BlueUpUpDownQuark,
-            
+
             (QuarkData::GreenUpQuark, QuarkData::GreenUpQuark, QuarkData::GreenDownQuark) =>
                 ProtonData::GreenUpUpDownQuark,
-            
+
             (QuarkData::AlphaUpQuark, QuarkData::AlphaUpQuark, QuarkData::AlphaDownQuark) =>
                 ProtonData::AlphaUpUpDownQuark,
-            
+
             _ => ProtonData::Unknown,
         }
     }
 }
 ```
 
-Neutrons work the same way, since they're made of quarks too.
+Neutrons work the same way. Spend a little more CPU up front, store 1-byte C-style enums instead of full structs, and memory drops enough that the same run time processes nearly 6 times as much.
 
-So there you have it. Spend a bit more CPU, store tiny C-style enums instead of full structs, and memory drops enough that the same run time now processes 4 times as much!
+---
+
+## Update: Pushing it to 68.9 billion quarks
+
+I kept tuning the generator after writing this post and eventually split it out of `oxidizy` into its own standalone crate, [unigen-rs](https://github.com/selfup/unigen-rs), to focus on performance and benchmarking without the visualizer in the way.
+
+On the same 32GB machine (Ryzen 7 3800X, 16 threads), that ~6 second window now handles a `460³` universe. That is more than double the 33 billion quark run above, and over 12 times the original 5.6 billion cap:
+
+```
+$ ./scripts/generate.sh 460
+--------------------------------
+Threads: 16
+Building..
+--------------------------------
+Universe built
+--------------------------------
+Calculating charge of field..
+--------------------------------
+Field is Anionic
+--------------------------------
+Atoms: 97336000
+Baryons: 22971296000
+Quarks: 68913888000
+--------------------------------
+Total objects in memory: 91982520000
+--------------------------------
+
+real    0m6.070s
+user    0m0.000s
+sys     0m0.015s
+```
+
+| Stage | Grid | Atoms | Quarks | `Block` size | Time |
+|---|---|---|---|---|---|
+| Before enums | - | - | 5.6B max | - | ~6s |
+| Enum refactor | `360³` | 46.7M | 33.0B | 272 bytes | 5.80s |
+| Layout & Rayon tuning | `460³` | 97.3M | 68.9B | 256 bytes | 6.07s |
+
+Here is what got it there:
+
+- **Shrinking counts from `u32` to `u8`:** Electron, proton, and neutron counts never exceed `118`, so `u32` wasted both bytes and struct alignment padding. Switching them to `u8` dropped `Protons` and `Neutrons` from 124 bytes each to 119 bytes with zero padding, bringing `Block` from 272 bytes down to an exact **256 bytes** (saving ~1.5 GB at 97 million atoms and aligning cleanly to 64-byte cache lines).
+- **Parallelizing initialization:** Replaced the nested `x`/`y`/`z` loops with `Vec::with_capacity` and Rayon's `par_extend`, computing `(x, y, z)` coordinates directly from the flat index.
+- **Chunking Rayon work:** Switched `tick` and `atom_charge` to `par_chunks_mut` (128 blocks per chunk) with one `rand::rng()` per worker thread via `for_each_init`, and ran the proton, neutron, and electron sums concurrently inside `rayon::scope`.
+- **Tighter enum construction:** Expanded `ProtonData` and `NeutronData` to 25 variants (still 1 byte each), moved their constructors and quark helpers to `const fn` with nested matches, and kept Rust and dependencies up to date.
+
+Nearly 92 billion objects in memory in 6 seconds, all from keeping the data layout tight and feeding every core cleanly.
