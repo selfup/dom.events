@@ -143,8 +143,12 @@ a {
     border: 1px solid var(--border);
     border-radius: 8px;
 
-    .menu-icon > svg path {
-      fill: var(--text-muted);
+    .menu-icon {
+      box-sizing: content-box;
+
+      > svg path {
+        fill: var(--text-muted);
+      }
     }
 
     .page-link {
@@ -358,6 +362,12 @@ table {
 }
 
 .svg-icon {
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  padding-right: 0;
+  margin-right: 6px;
+  vertical-align: -3px;
   fill: var(--text-muted);
 }
 
